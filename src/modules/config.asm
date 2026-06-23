@@ -30,18 +30,22 @@ TILE_BG0        = TILE_BLANK + 1
 ; RRB row layout.
 ;
 ; The visible row is 320 pixels wide. We cover it with 20 NCM background cells
-; at 16 pixels each, then append five RRB overlay cells for the moving sprite.
+; at 16 pixels each, then append 20 RRB overlay cells. Each 16x16 ball row uses
+; three overlay cells (GOTOX, left tile, right tile), and the row keeps two
+; final cells for an end-of-line GOTOX + dummy tile.
 
 RIGHT_EDGE      = 320
 BASE_CELLS      = 20
-OVERLAY_CELLS   = 5
+OVERLAY_CELLS   = 20
 ROW_CELLS       = BASE_CELLS + OVERLAY_CELLS
 ROW_BYTES       = ROW_CELLS * 2
 OVERLAY_OFFSET  = BASE_CELLS * 2
+MAX_BALL_ROW_OFFSET = ROW_BYTES - 10
 
 DISPLAY_CHARS   = ROW_CELLS
 DISPLAY_ROWS    = 25
 
+NUM_BALLS       = 20
 MAX_X           = 304        ; 320 - 16 pixel soft sprite width
 MAX_YROW        = 23         ; 25 rows - 2 sprite rows
 
@@ -51,7 +55,7 @@ MAX_YROW        = 23         ; 25 rows - 2 sprite rows
 TEXT_ORIGIN_X   = $0050
 TEXT_ORIGIN_Y   = $0069
 
-; VIC-IV / VIC-III / CIA registers used by this sample.
+; VIC-IV / VIC-III registers and KERNAL entry points used by this sample.
 
 VIC_KEY         = $d02f
 BORDER          = $d020
@@ -77,18 +81,7 @@ COLPTR1         = $d065
 DISPROWS        = $d07b
 RASTER          = $d012
 
-CIA1_PRA        = $dc00      ; joystick port 2, active low
-CIA1_DDRA       = $dc02
-
 CINT            = $ff81
-
-; Joystick bits, active low
-
-JOY_UP          = %00000001
-JOY_DOWN        = %00000010
-JOY_LEFT        = %00000100
-JOY_RIGHT       = %00001000
-JOY_FIRE        = %00010000
 
 ; Colour-RAM attribute flags used by RRB/SEAM cells.
 

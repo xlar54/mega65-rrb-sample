@@ -1,58 +1,89 @@
 ; ------------------------------------------------------------
-; RRB Soft-Sprite Renderer
+; RRB Multi-Ball Renderer
 ; ------------------------------------------------------------
 ;
-; A screen row is split into two regions:
+; Row layout:
 ;   cells 0..19  : stable NCM patterned background
-;   cells 20..24 : RRB overlay area used by the moving sprite
+;   cells 20..39 : RRB overlay cells
 ;
-; To erase the sprite, repaint its two old background rows. To draw the sprite,
-; place a transparent GOTOX at sprite_x, draw two FCM tiles, then terminate the
-; line with an offscreen GOTOX + dummy blank tile.
+; Every frame, all rows are restored to background + an end-of-line marker.
+; Each ball row then appends:
+;   GOTOX ball_x, left FCM tile, right FCM tile
+; and rewrites the row's end-of-line marker after the new last tile.
+;
+; With a 2KB visible colour-RAM window, ROW_BYTES must stay <= 80. That gives
+; room for six ball rows on any one character row: 6 * 3 overlay cells, plus
+; 2 cells for EOL. Extra balls on an overcrowded row are skipped for that frame.
 ; ------------------------------------------------------------
 
-erase_softsprite:
-        lda sprite_yrow
+restore_all_rows:
+        ldx #0
+restore_all_rows_loop:
+        txa
+        pha
         jsr restore_background_row
+        pla
+        tax
 
-        lda sprite_yrow
-        clc
-        adc #1
-        jsr restore_background_row
+        inx
+        cpx #DISPLAY_ROWS
+        bne restore_all_rows_loop
         rts
 
-draw_softsprite:
+draw_balls:
+        ldx #0
+
+draw_balls_loop:
+        stx ball_index
+
+        lda ball_x_lo,x
+        sta current_x_lo
+        lda ball_x_hi,x
+        sta current_x_hi
+
         lda #<TILE0
         sta tile_left
         lda #<TILE1
         sta tile_right
-        lda sprite_yrow
-        jsr draw_sprite_row
+        lda ball_yrow,x
+        jsr draw_ball_row
 
+        ldx ball_index
         lda #<TILE2
         sta tile_left
         lda #<TILE3
         sta tile_right
-        lda sprite_yrow
+        lda ball_yrow,x
         clc
         adc #1
-        jsr draw_sprite_row
+        jsr draw_ball_row
+
+        ldx ball_index
+        inx
+        cpx #NUM_BALLS
+        bne draw_balls_loop
         rts
 
-draw_sprite_row:
+draw_ball_row:
+        sta current_row
         jsr set_row_ptrs
 
-        ; Overlay cell 0: GOTOX sprite_x, transparent overlay enabled.
-        ldy #OVERLAY_OFFSET
-        lda sprite_x_lo
+        ldx current_row
+        lda row_overlay_next,x
+        cmp #MAX_BALL_ROW_OFFSET + 1
+        bcs draw_ball_row_done
+        tay
+
+        ; Ball cell 0: transparent GOTOX to the ball's pixel X.
+        lda current_x_lo
         sta (scrptr),y
 
         iny
-        lda sprite_x_hi
+        lda current_x_hi
         and #$03
         sta (scrptr),y
 
-        ldy #OVERLAY_OFFSET
+        dey
         lda #GOTOX_TRANS
         sta (colptr),y
 
@@ -60,81 +91,48 @@ draw_sprite_row:
         lda #0
         sta (colptr),y
 
-        ; Overlay cell 1: left FCM tile.
-        ldy #OVERLAY_OFFSET+2
+        ; Ball cell 1: left FCM tile.
+        iny
         lda tile_left
         sta (scrptr),y
+        lda #0
+        sta (colptr),y
 
         iny
         lda #0
         sta (scrptr),y
-
-        ldy #OVERLAY_OFFSET+2
-        lda #0
-        sta (colptr),y
-
-        iny
         lda #FCM_FALLBACK_COLOUR
         sta (colptr),y
 
-        ; Overlay cell 2: right FCM tile.
-        ldy #OVERLAY_OFFSET+4
+        ; Ball cell 2: right FCM tile.
+        iny
         lda tile_right
         sta (scrptr),y
-
-        iny
-        lda #0
-        sta (scrptr),y
-
-        ldy #OVERLAY_OFFSET+4
         lda #0
         sta (colptr),y
 
         iny
+        lda #0
+        sta (scrptr),y
         lda #FCM_FALLBACK_COLOUR
         sta (colptr),y
 
-        ; Overlay cell 3: move to the right edge.
-        ldy #OVERLAY_OFFSET+6
-        lda #<RIGHT_EDGE
-        sta (scrptr),y
-
+        ; Y now points at the second byte of the right tile. Advance once to
+        ; the next free overlay byte and store that offset for the row.
         iny
-        lda #>RIGHT_EDGE
-        and #$03
-        sta (scrptr),y
+        tya
+        ldx current_row
+        sta row_overlay_next,x
+        tay
+        jsr write_row_eol_at_y
 
-        ldy #OVERLAY_OFFSET+6
-        lda #GOTOX
-        sta (colptr),y
-
-        iny
-        lda #0
-        sta (colptr),y
-
-        ; Overlay cell 4: dummy blank tile after the offscreen GOTOX.
-        ldy #OVERLAY_OFFSET+8
-        lda #<TILE_BLANK
-        sta (scrptr),y
-
-        iny
-        lda #>TILE_BLANK
-        sta (scrptr),y
-
-        ldy #OVERLAY_OFFSET+8
-        lda #0
-        sta (colptr),y
-
-        iny
-        sta (colptr),y
+draw_ball_row_done:
         rts
 
 restore_background_row:
         sta bg_row_seed
         jsr set_row_ptrs
 
-        ; Stable pseudo-random-ish pattern: row seed chooses the first glyph,
-        ; then each column advances by three through the eight glyph tiles.
         lda bg_row_seed
         asl
         clc
@@ -185,6 +183,38 @@ clear_overlay_loop:
         iny
         dex
         bne clear_overlay_loop
+
+        ldx bg_row_seed
+        lda #OVERLAY_OFFSET
+        sta row_overlay_next,x
+        ldy #OVERLAY_OFFSET
+        jsr write_row_eol_at_y
+        rts
+
+write_row_eol_at_y:
+        lda #<RIGHT_EDGE
+        sta (scrptr),y
+        lda #GOTOX
+        sta (colptr),y
+
+        iny
+        lda #>RIGHT_EDGE
+        and #$03
+        sta (scrptr),y
+        lda #0
+        sta (colptr),y
+
+        iny
+        lda #<TILE_BLANK
+        sta (scrptr),y
+        lda #0
+        sta (colptr),y
+
+        iny
+        lda #>TILE_BLANK
+        sta (scrptr),y
+        lda #0
+        sta (colptr),y
         rts
 
 set_row_ptrs:

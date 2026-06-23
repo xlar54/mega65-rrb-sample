@@ -1,16 +1,16 @@
 ; ------------------------------------------------------------
-; MEGA65 RRB soft-sprite sample
+; MEGA65 RRB bouncing-balls sample
 ; ------------------------------------------------------------
 ;
 ; This file is intentionally small: it owns the program lifecycle and pulls in
-; reusable modules for platform setup, video/RRB configuration, input, movement,
-; sprite rendering, runtime state, and tile assets.
+; reusable modules for platform setup, video/RRB configuration, ball movement,
+; soft-sprite rendering, runtime state, and tile assets.
 ;
 ; Build with:
 ;   build.bat
 ;
 ; Run on MEGA65 / Xemu:
-;   DLOAD "RRBJOY"
+;   DLOAD "RRBALLS"
 ;   RUN
 ; ------------------------------------------------------------
 
@@ -30,29 +30,21 @@ start:
 
         jsr enable_viciv
         jsr save_vic_state
-        jsr init_joystick
         jsr setup_rrb_screen
         jsr init_screen
-        jsr draw_softsprite
+        jsr draw_balls
 
 main_loop:
         jsr wait_frame
 
-        jsr read_joystick
-        sta joy_state
-
-        lda joy_state
-        and #JOY_FIRE
-        beq exit_program
-
-        jsr erase_softsprite
-        jsr apply_joystick
-        jsr draw_softsprite
+        jsr restore_all_rows
+        jsr update_balls
+        jsr draw_balls
 
         jmp main_loop
 
 exit_program:
-        jsr erase_softsprite
+        jsr restore_all_rows
         jsr restore_vic_state
         cli
         jsr CINT
@@ -64,7 +56,6 @@ exit_program:
 
 .include "modules/platform.asm"
 .include "modules/video.asm"
-.include "modules/input.asm"
 .include "modules/movement.asm"
 .include "modules/rrb_sprite.asm"
 .include "modules/state.asm"

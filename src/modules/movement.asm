@@ -1,99 +1,137 @@
 ; ------------------------------------------------------------
-; Soft-Sprite Movement
+; Ball Movement
 ; ------------------------------------------------------------
 ;
-; Horizontal movement is pixel based, because RRB GOTOX can place a row at an
-; arbitrary pixel X. Vertical movement is row based to keep the sample compact:
-; one step = one 8-pixel character row.
+; Balls move horizontally every frame in pixel units. Vertical movement is row
+; based (8 pixels per step) to match the simple two-row soft-sprite renderer.
+; The vertical update runs every fourth frame so the balls read as bouncing
+; rather than jittering.
 ; ------------------------------------------------------------
 
-apply_joystick:
-        lda joy_state
-        and #JOY_LEFT
-        bne no_left
-        jsr move_left
-no_left:
+update_balls:
+        inc frame_count
 
-        lda joy_state
-        and #JOY_RIGHT
-        bne no_right
-        jsr move_right
-no_right:
+        ldx #0
+update_x_loop:
+        stx ball_index
+        jsr update_ball_x
+        ldx ball_index
+        inx
+        cpx #NUM_BALLS
+        bne update_x_loop
 
-        lda joy_state
-        and #JOY_UP
-        bne no_up
-        jsr move_up
-no_up:
+        lda frame_count
+        and #$03
+        bne update_done
 
-        lda joy_state
-        and #JOY_DOWN
-        bne no_down
-        jsr move_down
-no_down:
+        ldx #0
+update_y_loop:
+        stx ball_index
+        jsr update_ball_y
+        ldx ball_index
+        inx
+        cpx #NUM_BALLS
+        bne update_y_loop
+
+update_done:
         rts
 
-move_left:
-        lda sprite_x_hi
-        bne do_sub_x
+update_ball_x:
+        lda ball_dx,x
+        bmi move_ball_left
 
-        lda sprite_x_lo
-        cmp #2
-        bcs do_sub_x
+move_ball_right:
+        sta move_amount
+        clc
+        lda ball_x_lo,x
+        adc move_amount
+        sta ball_x_lo,x
+        lda ball_x_hi,x
+        adc #0
+        sta ball_x_hi,x
+
+        lda ball_x_hi,x
+        cmp #>MAX_X
+        bcc ball_x_done
+        bne bounce_right_edge
+
+        lda ball_x_lo,x
+        cmp #<(MAX_X + 1)
+        bcc ball_x_done
+
+bounce_right_edge:
+        lda #<MAX_X
+        sta ball_x_lo,x
+        lda #>MAX_X
+        sta ball_x_hi,x
+        lda ball_dx,x
+        jsr negate_a
+        sta ball_dx,x
+        rts
+
+move_ball_left:
+        jsr negate_a
+        sta move_amount
+
+        lda ball_x_hi,x
+        bne subtract_ball_x
+
+        lda ball_x_lo,x
+        cmp move_amount
+        bcs subtract_ball_x
 
         lda #0
-        sta sprite_x_lo
-        sta sprite_x_hi
+        sta ball_x_lo,x
+        sta ball_x_hi,x
+        lda move_amount
+        sta ball_dx,x
         rts
 
-do_sub_x:
+subtract_ball_x:
         sec
-        lda sprite_x_lo
-        sbc #2
-        sta sprite_x_lo
-        lda sprite_x_hi
+        lda ball_x_lo,x
+        sbc move_amount
+        sta ball_x_lo,x
+        lda ball_x_hi,x
         sbc #0
-        sta sprite_x_hi
+        sta ball_x_hi,x
+
+ball_x_done:
         rts
 
-move_right:
-        clc
-        lda sprite_x_lo
-        adc #2
-        sta sprite_x_lo
-        lda sprite_x_hi
-        adc #0
-        sta sprite_x_hi
+update_ball_y:
+        lda ball_dy,x
+        bmi move_ball_up
 
-        lda sprite_x_hi
-        cmp #>MAX_X
-        bcc right_ok
-        bne clamp_right
-
-        lda sprite_x_lo
-        cmp #<(MAX_X + 1)       ; allow positions through MAX_X
-        bcc right_ok
-
-clamp_right:
-        lda #<MAX_X
-        sta sprite_x_lo
-        lda #>MAX_X
-        sta sprite_x_hi
-
-right_ok:
-        rts
-
-move_up:
-        lda sprite_yrow
-        beq up_done
-        dec sprite_yrow
-up_done:
-        rts
-
-move_down:
-        lda sprite_yrow
+move_ball_down:
+        lda ball_yrow,x
         cmp #MAX_YROW
-        bcs down_done
-        inc sprite_yrow
-down_done:
+        bcc do_move_ball_down
+
+        lda #$ff
+        sta ball_dy,x
+        dec ball_yrow,x
+        rts
+
+do_move_ball_down:
+        inc ball_yrow,x
+        rts
+
+move_ball_up:
+        lda ball_yrow,x
+        bne do_move_ball_up
+
+        lda #1
+        sta ball_dy,x
+        inc ball_yrow,x
+        rts
+
+do_move_ball_up:
+        dec ball_yrow,x
+        rts
+
+negate_a:
+        eor #$ff
+        clc
+        adc #1
         rts
